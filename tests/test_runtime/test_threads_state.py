@@ -4,6 +4,7 @@ Every test holds the other thread at a known place,
 so the result doesn't depend on how threads are scheduled.
 """
 import asyncio
+import inspect
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -423,3 +424,163 @@ def test_dispatch_overlap__disable_is_kept():
         first.finish()
         second.finish()
         assert not is_checked()
+
+
+# Calls that wrap `condition` into each place where deal evaluates a condition.
+
+def check_async_pre(condition):
+    @deal.pre(lambda: condition())
+    async def func():
+        return 13
+    return run_sync(func())
+
+
+def check_async_post(condition):
+    @deal.post(lambda r: condition())
+    async def func():
+        return 13
+    return run_sync(func())
+
+
+def check_iter_pre(condition):
+    @deal.pre(lambda: condition())
+    def func():
+        yield 13
+    return next(func())
+
+
+def check_iter_post(condition):
+    @deal.post(lambda r: condition())
+    def func():
+        yield 13
+    return next(func())
+
+
+@pytest.mark.parametrize('check', [
+    check_async_pre,
+    check_async_post,
+    check_iter_pre,
+    check_iter_post,
+])
+def test_no_contracts_in_condition__async_and_generators(check):
+    assert check(lambda: positive(-1) == -1) == 13
+    assert is_checked()
+
+
+@pytest.mark.parametrize('call', [
+    lambda: positive(1),
+    lambda: run_sync(async_positive(1)),
+    lambda: list(iter_positive(1)),
+])
+def test_dispatch__contracts_are_on_until_the_end(call):
+    # A contract checked by the function must not turn off the next ones.
+    func = deal.dispatch(lambda: None)
+
+    @func.register
+    @deal.pre(lambda: True)
+    def _():
+        before = is_checked()
+        call()
+        return before, is_checked()
+
+    deal.disable()
+    assert func() == (True, True)
+    assert not is_checked()
+
+
+def test_switch_acts_at_once():
+    func = deal.dispatch(lambda: None)
+
+    @func.register
+    def _():
+        deal.disable()
+        return is_checked()
+
+    assert func() is False
+    assert not is_checked()
+
+    deal.enable()
+    results = []
+
+    def condition():
+        for switch in (deal.enable, deal.disable, deal.reset):
+            switch()
+            results.append(is_checked())
+        return True
+
+    deal.pre(lambda: condition())(lambda: None)()
+    assert results == [True, False, True]
+
+
+class Suspend:
+    def __await__(self):
+        yield
+
+
+def test_generator_advanced_by_other_thread():
+    # The condition is evaluated in another thread than on the previous step.
+    holder = [lambda: True]
+
+    @deal.post(lambda r: holder.pop()() and positive(-1) == -1)
+    def func():
+        yield 1
+        yield 2
+
+    generator = func()
+    assert next(generator) == 1
+
+    def call(pause):
+        holder.append(pause)
+        assert next(generator) == 2
+        return is_checked()
+
+    with paused(call) as other:
+        assert is_checked()
+        assert other.finish() is True
+
+
+def test_coroutine_advanced_by_other_thread():
+    holder = []
+
+    @deal.post(lambda r: holder[0]() and positive(-1) == -1)
+    async def func():
+        await Suspend()
+
+    coroutine = func()
+    coroutine.send(None)
+
+    def call(pause):
+        holder.append(pause)
+        with pytest.raises(StopIteration):
+            coroutine.send(None)
+        return is_checked()
+
+    with paused(call) as other:
+        assert is_checked()
+        assert other.finish() is True
+
+
+def test_first_call_in_two_threads():
+    # deal gets the signature on the first call. Hold the first thread there.
+    class Function:
+        def __call__(self, x):
+            return x
+
+        @property
+        def __signature__(self):
+            if holder:
+                holder.pop()()
+            return inspect.signature(lambda x: x)
+
+    holder = []
+    func = deal.pre(lambda _: _.x > 0)(Function())
+
+    def call(pause):
+        holder.append(pause)
+        return func(1)
+
+    with paused(call) as other:
+        assert func(2) == 2
+        with pytest.raises(deal.PreContractError):
+            func(-1)
+        assert other.finish() == 1
