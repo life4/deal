@@ -208,7 +208,11 @@ class Validator:
         Explicit validator is a function that has the same signature
         as the wrapped function.
         """
-        validation_result = self.validator(*args, **kwargs)
+        # don't merge an empty dict: it takes as long as a simple validator
+        if kwargs:
+            validation_result = self.validator(*args, **kwargs)
+        else:
+            validation_result = self.validator(*args)
         # is invalid (validator returns error message)
         if type(validation_result) is str:
             params = _args_to_vars(args=args, kwargs=kwargs, signature=self.signature)
