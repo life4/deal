@@ -109,16 +109,18 @@ class Contracts(Generic[F]):
         return contracts.wrapped
 
     def _run_sync(self, args: tuple[object, ...], kwargs: dict[str, object]):
-        if not state.debug:
+        override = state.thread.override
+        old_debug = override.debug
+        if not (state.debug if old_debug is None else old_debug):
             return self.func(*args, **kwargs)
 
         # pre-validation
-        state.debug = False
+        override.debug = False
         try:
             for validator in self.pres:
                 validator.validate(args, kwargs)
         finally:
-            state.debug = True
+            override.debug = old_debug
 
         # running the function
         if self.patcher is not None:
@@ -140,28 +142,30 @@ class Contracts(Generic[F]):
                 self.patcher.unpatch()
 
         # post-validation
-        state.debug = False
+        override.debug = False
         try:
             for validator in self.posts:
                 validator.validate((result,), {})
             for validator in self.ensures:
                 validator.validate(args, dict(kwargs, result=result))
         finally:
-            state.debug = True
+            override.debug = old_debug
 
         return result
 
     async def _run_async(self, args: tuple[object, ...], kwargs: dict[str, object]):
-        if not state.debug:
+        override = state.thread.override
+        old_debug = override.debug
+        if not (state.debug if old_debug is None else old_debug):
             return await self.func(*args, **kwargs)
 
         # pre-validation
-        state.debug = False
+        override.debug = False
         try:
             for validator in self.pres:
                 validator.validate(args, kwargs)
         finally:
-            state.debug = True
+            override.debug = old_debug
 
         # running the function
         if self.patcher is not None:
@@ -182,30 +186,34 @@ class Contracts(Generic[F]):
             if self.patcher is not None:
                 self.patcher.unpatch()
 
-        # post-validation
-        state.debug = False
+        # post-validation (the thread can be another one than before `await`)
+        override = state.thread.override
+        old_debug = override.debug
+        override.debug = False
         try:
             for validator in self.posts:
                 validator.validate((result,), {})
             for validator in self.ensures:
                 validator.validate(args, dict(kwargs, result=result))
         finally:
-            state.debug = True
+            override.debug = old_debug
 
         return result
 
     def _run_iter(self, args: tuple[object, ...], kwargs: dict[str, object]):
-        if not state.debug:
+        override = state.thread.override
+        old_debug = override.debug
+        if not (state.debug if old_debug is None else old_debug):
             yield from self.func(*args, **kwargs)
             return
 
         # pre-validation
-        state.debug = False
+        override.debug = False
         try:
             for validator in self.pres:
                 validator.validate(args, kwargs)
         finally:
-            state.debug = True
+            override.debug = old_debug
 
         generator = self.func(*args, **kwargs)
         while True:
@@ -230,13 +238,15 @@ class Contracts(Generic[F]):
                 if self.patcher is not None:
                     self.patcher.unpatch()
 
-            # post-validation
-            state.debug = False
+            # post-validation (the thread can be another one on every step)
+            override = state.thread.override
+            old_debug = override.debug
+            override.debug = False
             try:
                 for validator in self.posts:
                     validator.validate((result,), {})
                 for validator in self.ensures:
                     validator.validate(args, dict(kwargs, result=result))
             finally:
-                state.debug = True
+                override.debug = old_debug
             yield result

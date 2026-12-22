@@ -139,31 +139,35 @@ class Validator:
             return self.raw_validator
         return None
 
+    def _get_function_signature(self) -> inspect.Signature | None:
+        if self.function is None:
+            return None
+        return _get_signature(self.function)
+
     def init(self) -> None:
-        # implicitly wrap in vaa.simple only funcs with one `_` argument.
-        self.signature = None
+        # Other threads can use the validator at the same time.
+        # So, `validate` is set last, when everything it needs is ready.
         val_signature = _get_signature(self.raw_validator)
 
-        # validator with a short signature
+        # validator with a short signature:
+        # implicitly wrap in vaa.simple only funcs with one `_` argument.
         if set(val_signature.parameters) == {'_'}:
             self.validator = self.raw_validator
+            self.signature = self._get_function_signature()
             self.validate = self._short_validation
-            if self.function is not None:
-                self.signature = _get_signature(self.function)
             return
 
         vaa_validator = self._wrap_vaa()
         if vaa_validator is None:
             # vaa validator
             self.validator = self.raw_validator
-            self.validate = self._explicit_validation
             self.signature = val_signature
+            self.validate = self._explicit_validation
         else:
             # validator with the same signature as the function
             self.validator = vaa_validator
+            self.signature = self._get_function_signature()
             self.validate = self._vaa_validation
-            if self.function is not None:
-                self.signature = _get_signature(self.function)
 
     def _init(self, args: Args, kwargs: Kwargs, exc=None) -> None:
         """

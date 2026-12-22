@@ -120,7 +120,7 @@ def module_load(*contracts) -> None:
 
     [module_load]: https://deal.readthedocs.io/details/module_load.html
     """
-    if not state.debug:
+    if not state.enabled:
         return
     if not contracts:
         raise RuntimeError('no contracts specified')
@@ -150,7 +150,7 @@ def activate() -> bool:
 
     [module_load]: https://deal.readthedocs.io/details/module_load.html
     """
-    if not state.debug:
+    if not state.enabled:
         return False
     if DealFinder in sys.meta_path:
         return False
