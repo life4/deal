@@ -59,6 +59,14 @@
             pass
         else:
             raise Exception
+    - name: one pre and one post
+      setup: |
+        import deal
+        @deal.pre(lambda x: x > 0)
+        @deal.post(lambda r: r > 0)
+        def f(x):
+            return x
+      test: f(1)
 
 - name: vaa simple contracts
   items:
