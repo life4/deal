@@ -35,8 +35,9 @@ class Dispatch(Generic[F]):
     def __call__(self, *args, **kwargs):  # type: ignore[no-redef]
         exceptions = []
         contracts: Contracts | None
-        old_state = state.debug
-        state.debug = True
+        override = state.thread.override
+        old_debug = override.debug
+        override.debug = True
         try:
             for func in self._functions:
                 try:
@@ -49,5 +50,5 @@ class Dispatch(Generic[F]):
                         raise
                     exceptions.append(exc)
         finally:
-            state.debug = old_state
+            override.debug = old_debug
         raise NoMatchError(tuple(exceptions))

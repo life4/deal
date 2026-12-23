@@ -25,6 +25,8 @@ deal.enable()
 deal.reset()
 ```
 
+The switch acts on all threads of the process.
+
 It's easy to mess up with the contracts' state when you change it manually. To help you a bit, deal will emit a [RuntimeWarning](https://docs.python.org/3/library/warnings.html) if you accidentally enable contracts in production or disable them in tests. If you've got this warning and you know what you're doing, pass `warn=False` to skip this check.
 
 ## Permamently disable contracts

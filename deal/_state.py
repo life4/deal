@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from threading import local
 from types import MappingProxyType
 from typing import Callable, Mapping, TypeVar
 
@@ -18,15 +19,44 @@ TEST_ENV = MappingProxyType(dict(
 ))
 
 
+class _Override:
+    """What one thread uses instead of `state.debug`.
+
+    It is False inside of a condition, True inside of `deal.dispatch`,
+    and None (use `state.debug`) everywhere else.
+    """
+    __slots__ = ('debug', )
+    debug: bool | None
+
+    def __init__(self) -> None:
+        self.debug = None
+
+
+class _Thread(local):
+    # An attribute of `local` is slow to access, so functions get `override` once
+    # and then work with a regular object.
+    def __init__(self) -> None:
+        self.override = _Override()
+
+
 class _State:
-    __slots__ = ('debug', 'removed', 'color')
+    __slots__ = ('debug', 'removed', 'color', 'thread')
     debug: bool
     removed: bool
     color: bool
+    thread: _Thread
 
     def __init__(self) -> None:
         self.removed = False
+        self.thread = _Thread()
         self.reset()
+
+    @property
+    def enabled(self) -> bool:
+        """Check if contracts are enabled for the current thread.
+        """
+        debug = self.thread.override.debug
+        return self.debug if debug is None else debug
 
     def reset(self) -> None:
         """Restore contracts state to the default.
@@ -39,6 +69,7 @@ class _State:
         if self.removed:
             raise PERMAMENT_ERROR
         self.debug = __debug__
+        self.thread.override.debug = None
         self.color = 'NO_COLOR' not in os.environ
 
     def enable(self, warn: bool = True) -> None:
@@ -51,6 +82,7 @@ class _State:
         if self.removed:
             raise PERMAMENT_ERROR
         self.debug = True
+        self.thread.override.debug = None
         if warn:
             # coverage freaks out here on Python 3.10
             if not __debug__:  # pragma: no cover
@@ -72,6 +104,7 @@ class _State:
         if self.removed and permament:
             raise PERMAMENT_ERROR
         self.debug = False
+        self.thread.override.debug = None
         self.removed = permament
         if warn:
             self._warn_if(TEST_ENV, 'disabled')
